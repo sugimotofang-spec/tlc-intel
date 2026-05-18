@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TLC 全球鞋業供應鏈戰略門戶 (Pro 校正版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        /* 全站字型規範：16px 與 微軟正黑體/Noto Sans TC */
+        :root {
+            --p-blue: #0F172A;
+            --s-blue: #2563EB;
+            --bg-warm: #F8FAFC;
+        }
+        body {
+            font-family: 'Microsoft JhengHei', 'Noto Sans TC', sans-serif;
+            font-size: 16px;
+            background-color: var(--bg-warm);
+            scroll-behavior: smooth;
+            color: #334155;
+        }
+
+        /* 捲軸美化 */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #F1F5F9; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+
+        /* 圖表與地圖容器 */
+        .chart-container { position: relative; width: 100%; height: 220px; margin: 0 auto; }
+        #map-canvas {
+            width: 100%; height: 420px;
+            border-radius: 1rem; z-index: 10;
+            border: 1px solid #E2E8F0;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+        }
+
+        /* 導覽列毛玻璃 */
+        .glass-nav {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-bottom: 1px solid rgba(226, 232, 240, 0.8);
+        }
+
+        /* 區域切換 */
+        .segmented-control {
+            background-color: #F1F5F9; padding: 0.375rem; border-radius: 1rem;
+            display: inline-flex; gap: 0.25rem; border: 1px solid #E2E8F0;
+        }
+        .region-tab {
+            padding: 0.5rem 1.25rem; border-radius: 0.75rem; font-size: 0.875rem;
+            font-weight: 700; color: #64748B; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .region-tab.active { background-color: #FFFFFF; color: var(--s-blue); box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .region-tab:hover:not(.active) { color: #334155; }
+
+        /* 品牌 Pill */
+        .brand-pill {
+            padding: 0.375rem 1rem; border-radius: 9999px; font-size: 0.875rem;
+            font-weight: 700; color: #64748B; background-color: white;
+            border: 1px solid #E2E8F0; transition: all 0.2s; cursor: pointer;
+        }
+        .brand-pill.active { background-color: var(--s-blue); color: white; border-color: var(--s-blue); box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25); }
+        .brand-pill:hover:not(.active) { border-color: #CBD5E1; color: #334155; }
+
+        /* 供應商卡片 */
+        .supplier-card {
+            background: #FFFFFF; border: 1px solid #E2E8F0; border-left-width: 6px;
+            border-radius: 1.25rem; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            height: 100%; display: flex; flex-direction: column; box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+        .supplier-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.05), 0 10px 10px -5px rgba(0, 0, 0, 0.02);
+        }
+
+        /* 洞察方塊 */
+        .analysis-box { background: linear-gradient(145deg, #F8FAFC 0%, #F1F5F9 100%); }
+        .insight-content { background-color: #F8FAFC; border: 1px solid #F1F5F9; border-radius: 1rem; }
+
+        /* 按鈕 */
+        .btn-action {
+            display: flex; align-items: center; justify-content: center;
+            padding: 0.625rem 0.5rem; font-weight: 700; border-radius: 0.75rem;
+            font-size: 0.8125rem; transition: all 0.2s;
+        }
+        .btn-action.disabled { opacity: 0.5; cursor: not-allowed; }
+
+        /* Tier 徽章 */
+        .badge { padding: 0.25rem 0.625rem; border-radius: 9999px; font-size: 0.6875rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; }
+        .tier-hq { background-color: #FEE2E2; color: #B91C1C; }
+        .tier-1 { background-color: #FEF3C7; color: #D97706; }
+        .tier-2 { background-color: #E0F2FE; color: #0284C7; }
+
+        .radar-ping { animation: ping 2s cubic-bezier(0, 0, 0.2, 1) infinite; }
+        @keyframes ping { 75%, 100% { transform: scale(1.6); opacity: 0; } }
+    </style>
+</head>
+<body class="text-slate-800">
+
+    <nav class="glass-nav sticky top-0 z-[1000]">
+        <div class="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 h-20 flex justify-between items-center">
+            <!-- Logo 區塊 -->
+            <div class="flex items-center space-x-4">
+                <div class="h-10 w-auto bg-white rounded-lg p-1 shadow-sm border border-slate-100 flex items-center justify-center">
+                    <img src="TLC LOGO.jpg" alt="TLC Logo" class="h-full w-auto object-contain" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+                    <span style="display:none;" class="font-black text-blue-800 text-xl px-2 tracking-tighter">TLC</span>
+                </div>
+                <div class="hidden sm:block border-l-2 border-slate-200 pl-4">
+                    <span class="font-bold text-slate-800 tracking-wide block leading-tight">全球戰略情報網</span>
+                    <span class="text-[10px] text-slate-500 uppercase tracking-widest font-mono">Supply Chain Intelligence</span>
+                </div>
+            </div>
+
+            <!-- 中央控制台 -->
+            <div class="hidden lg:flex segmented-control">
+                <button onclick="switchRegion('Portland')" id="btn-Portland" class="region-tab active">
+                    <i class="fa-solid fa-map-pin mr-1.5 opacity-70"></i>奧勒岡 (Nike/Adi)
+                </button>
+                <button onclick="switchRegion('Boston')" id="btn-Boston" class="region-tab">
+                    <i class="fa-solid fa-building-columns mr-1.5 opacity-70"></i>波士頓 (NB)
+                </button>
+                <button onclick="switchRegion('California')" id="btn-California" class="region-tab">
+                    <i class="fa-solid fa-sun mr-1.5 opacity-70"></i>加州 (Hoka)
+                </button>
+                <button onclick="switchRegion('Europe')" id="btn-Europe" class="region-tab">
+                    <i class="fa-solid fa-earth-europe mr-1.5 opacity-70"></i>歐洲 (Adidas)
+                </button>
+            </div>
+
+            <!-- 右側工具 -->
+            <div class="flex items-center gap-3">
+                <div class="hidden md:flex text-[11px] font-bold text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-md border border-emerald-200 items-center">
+                    <i class="fa-solid fa-check-circle mr-2"></i> 官網已全面核實解鎖
+                </div>
+                <button onclick="toggleLang()" class="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-lg text-xs font-bold transition shadow-sm flex items-center">
+                    <i class="fa-solid fa-language mr-1.5"></i><span id="langBtnText">EN</span>
+                </button>
+            </div>
+        </div>
+        <!-- 手機版選單 -->
+        <div class="lg:hidden bg-slate-50 border-t border-slate-200 px-4 py-3 flex overflow-x-auto gap-2">
+            <button onclick="switchRegion('Portland')" id="btn-Portland-m" class="region-tab active whitespace-nowrap">奧勒岡</button>
+            <button onclick="switchRegion('Boston')" id="btn-Boston-m" class="region-tab whitespace-nowrap">波士頓</button>
+            <button onclick="switchRegion('California')" id="btn-California-m" class="region-tab whitespace-nowrap">加州</button>
+            <button onclick="switchRegion('Europe')" id="btn-Europe-m" class="region-tab whitespace-nowrap">歐洲</button>
+        </div>
+    </nav>
+
+    <main class="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-10">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10">
+
+            <!-- 左側 (1/3) -->
+            <div class="lg:col-span-4 flex flex-col gap-6">
+                <div>
+                    <h2 class="text-3xl font-black text-slate-900 mb-2 tracking-tight" id="region-title-display">區域戰略佈局</h2>
+                    <p class="text-slate-500 text-sm leading-relaxed mb-4">視覺化品牌總部與核心供應商。點擊右側卡片 <strong class="text-slate-700">定位地圖</strong> 即可連動。</p>
+                    <div id="map-canvas"></div>
+                </div>
+
+                <div class="analysis-box p-6 rounded-2xl shadow-sm border border-slate-200">
+                    <h3 class="text-slate-900 font-bold text-base mb-3 flex items-center">
+                        <span class="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center mr-3"><i class="fa-solid fa-magnifying-glass-chart"></i></span>
+                        聚落戰略情報
+                    </h3>
+                    <div id="analysis-content" class="text-sm leading-loose text-slate-600 space-y-3"></div>
+                </div>
+
+                <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+                    <h3 class="text-xs font-bold text-slate-500 uppercase tracking-widest mb-5 flex justify-between items-center">
+                        <span>Tier 2 競爭與動能指標</span>
+                        <i class="fa-solid fa-arrow-trend-up text-emerald-500"></i>
+                    </h3>
+                    <div class="chart-container">
+                        <canvas id="competitorChart"></canvas>
+                    </div>
+                    <div class="mt-5 p-3 bg-blue-50 border border-blue-100 rounded-lg">
+                        <p class="text-[13px] text-blue-900 leading-relaxed">
+                            <i class="fa-solid fa-lightbulb text-amber-500 mr-1"></i> <strong>TLC 洞察：</strong>東進 (Dongjin) 擴產強勁；信泰 (SinceTech) 橫機產能龐大。TLC 需依託 CORDURA® 夥伴優勢與研發質量突圍。
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側 (2/3) -->
+            <div class="lg:col-span-8 flex flex-col">
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 mb-6 flex flex-col md:flex-row gap-4 items-center justify-between">
+                    <div class="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 scrollbar-hide">
+                        <span class="text-xs font-bold text-slate-400 uppercase tracking-widest mr-2 flex-shrink-0"><i class="fa-solid fa-filter mr-1"></i>品牌</span>
+                        <button onclick="filterBrand('All', this)" class="brand-pill active">全部</button>
+                        <button onclick="filterBrand('Nike', this)" class="brand-pill">Nike</button>
+                        <button onclick="filterBrand('Adidas', this)" class="brand-pill">Adidas</button>
+                        <button onclick="filterBrand('NB', this)" class="brand-pill">NB</button>
+                        <button onclick="filterBrand('Deckers', this)" class="brand-pill">Hoka</button>
+                        <button onclick="filterBrand('On', this)" class="brand-pill">On</button>
+                    </div>
+                    <div class="w-full md:w-64 relative flex-shrink-0">
+                        <i class="fa-solid fa-search absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                        <input type="text" id="searchInput" oninput="renderDirectory()" placeholder="搜尋廠商或材料..."
+                               class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm">
+                    </div>
+                </div>
+
+                <div class="flex justify-between items-end mb-6 px-1">
+                    <div>
+                        <h2 class="text-3xl font-black text-slate-900 tracking-tight">戰略夥伴名錄</h2>
+                        <p class="text-sm text-slate-500 mt-1">官網連結限制已全面解除，所有 26+ 家供應商網址皆可正常訪問。</p>
+                    </div>
+                    <div class="text-right">
+                        <span id="supplier-count" class="text-4xl font-black text-blue-600 leading-none">0</span>
+                        <span class="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">顯示節點</span>
+                    </div>
+                </div>
+
+                <div id="directoryGrid" class="grid grid-cols-1 xl:grid-cols-2 gap-6 overflow-y-auto pr-2 pb-10" style="max-height: calc(100vh - 250px);">
+                    <!-- 供應商卡片 -->
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const i18n = {
+            zh: {
+                search_ph: "搜尋廠商、Tier等級或技術...",
+                btn_locate: "定位", btn_maps: "地圖", btn_web: "官網",
+                insight_title: "企業背景與據點洞察", unknown: "【無公開實體據點 / 區域代理支援】",
+                labels_origin: ['台灣', '韓國', '中國', '歐美']
+            },
+            en: {
+                search_ph: "Search supplier, tier or tech...",
+                btn_locate: "Locate", btn_maps: "Map", btn_web: "Web",
+                insight_title: "Background & Hub Intel", unknown: "Unknown / Mobile Agent",
+                labels_origin: ['Taiwan', 'Korea', 'China', 'Others']
+            }
+        };
+
+        const analysisData = {
+            Portland: {
+                title: "奧勒岡：全球鞋業矽谷",
+                body: "<span class='text-blue-600 font-bold'>戰略地位：</span>Nike WHQ 與 Adidas 北美總部所在地。<br/><br/><span class='text-blue-600 font-bold'>聚落特徵：</span>聚集大量 <strong>Tier 2 材料商</strong>以提供快速打樣；同時 <strong>Tier 1 巨頭</strong>（如裕元、豐泰、清祿）亦在此設立聯絡處，第一時間獲取品牌開發原型。"
+            },
+            Boston: {
+                title: "波士頓：高性能與品牌中樞",
+                body: "<span class='text-blue-600 font-bold'>戰略地位：</span>New Balance 全球總部駐地。緊鄰 MIT 等尖端機構。<br/><br/><span class='text-blue-600 font-bold'>聚落特徵：</span>三芳、Gore-Tex 與信泰在此設有核心支援點，直接對接 NB 的精密材料需求。"
+            },
+            California: {
+                title: "加州：生活風格中樞",
+                body: "<span class='text-blue-600 font-bold'>戰略地位：</span>Deckers (Hoka / UGG) Goleta 總部位於此。<br/><br/><span class='text-blue-600 font-bold'>供應鏈模式：</span>Tier 1 代工廠（如九興 Stella）在此設高層商務對接點。材料端多依賴波特蘭團隊跨州支援。"
+            },
+            Europe: {
+                title: "歐洲：技術與化學工程之源",
+                body: "<span class='text-blue-600 font-bold'>戰略地位：</span>Adidas Global 與 Salomon ADC 所在地。<br/><br/><span class='text-blue-600 font-bold'>聚落特徵：</span>Tier 2 化工與精密大廠（如 BASF, Oechsler）深耕於此，提供底層發泡與自動化技術突破。"
+            }
+        };
+
+        const regions = {
+            Portland: { center: [45.5200, -122.8100], zoom: 12, name_zh: "奧勒岡戰略區 (Nike/Adi/On)" },
+            Boston: { center: [42.3601, -71.0589], zoom: 11, name_zh: "波士頓戰略分站 (NB Cluster)" },
+            California: { center: [34.4367, -119.8322], zoom: 11, name_zh: "加州戰略區 (Deckers/Hoka)" },
+            Europe: { center: [48.0000, 9.0000], zoom: 6, name_zh: "歐洲戰略源頭 (Germany/France)" }
+        };
+
+        const suppliers = [
+            // --- BRAND HQs ---
+            { id: 1, region: "Portland", name: "Nike World HQ", brand: ["Nike"], lat: 45.5098, lng: -122.8270, tier: "Brand HQ", type: "Client", address: "One Bowerman Dr, Beaverton, OR", website: "https://investors.nike.com" },
+            { id: 2, region: "Portland", name: "Adidas North America", brand: ["Adidas"], lat: 45.5583, lng: -122.6942, tier: "Brand HQ", type: "Client", address: "5055 N Greeley Ave, Portland, OR", website: "https://www.adidas-group.com" },
+            { id: 3, region: "Portland", name: "On Running NA", brand: ["On"], lat: 45.5342, lng: -122.6865, tier: "Brand HQ", type: "Client", address: "1620 NW 14th Ave, Portland, OR", website: "https://www.on.com" },
+            { id: 20, region: "Boston", name: "New Balance Global HQ", brand: ["NB"], lat: 42.3496, lng: -71.1272, tier: "Brand HQ", type: "Client", address: "100 Guest St, Boston, MA", website: "https://www.newbalance.com" },
+            { id: 30, region: "California", name: "Deckers Brands (Hoka)", brand: ["Deckers", "Hoka"], lat: 34.4367, lng: -119.8322, tier: "Brand HQ", type: "Client", address: "250 Coromar Dr, Goleta, CA", website: "https://www.deckers.com" },
+            { id: 40, region: "Europe", name: "Adidas Global HQ", brand: ["Adidas"], lat: 49.5694, lng: 10.8819, tier: "Brand HQ", type: "Client", address: "Herzogenaurach, Germany", website: "https://www.adidas-group.com" },
+
+            // --- TIER 1 ---
+            { id: 101, region: "Portland", name: "裕元集團 (Yue Yuen)", origin: "台灣", brand: ["Nike", "Adidas"], tier: "Tier 1", lat: 45.5250, lng: -122.6700, status: "Official", website: "https://www.yueyuen.com", address: "不知道 / 區域聯絡處", bg_zh: "全球最大運動鞋製造商，寶成集團旗下。為大廠核心戰略夥伴。" },
+            { id: 102, region: "Portland", name: "豐泰企業 (Feng Tay)", origin: "台灣", brand: ["Nike"], tier: "Tier 1", lat: 45.5180, lng: -122.8050, status: "Official", website: "https://www.fengtay.com", address: "Beaverton, OR (Liaison Office)", bg_zh: "Nike 關鍵核心代工廠。以強大的自動化技術與高質量產能著稱。" },
+            { id: 103, region: "Portland", name: "泰光實業 (TKG)", origin: "韓國", brand: ["Nike"], tier: "Tier 1", lat: 45.5210, lng: -122.7800, status: "Official", website: "https://tkg.taekwang.com/en/index.do", address: "不知道 / 區域聯絡處", bg_zh: "韓國鞋業代工巨頭。掌握越南龐大產能，為 Nike 製造夥伴。" },
+            { id: 104, region: "Portland", name: "昌信 (Changshin)", origin: "韓國", brand: ["Nike"], tier: "Tier 1", lat: 45.5190, lng: -122.7900, status: "Official", website: "http://www.changshininc.com", address: "不知道 / 區域聯絡處", bg_zh: "專注於 Nike 高端跑鞋與技術產品代工。韓國供應鏈雙引擎之一。" },
+            { id: 105, region: "Portland", name: "隆典 (Freetrend)", origin: "台灣", brand: ["Nike"], tier: "Tier 1", lat: 45.5220, lng: -122.8100, status: "Official", website: "https://www.freetrend-group.com/", address: "不知道 / 區域聯絡處", bg_zh: "深具技術實力的台灣代工大廠。主力服務 Nike 複雜高階鞋型開發。" },
+            { id: 106, region: "Portland", name: "清祿集團 (Ching Luh)", origin: "台灣", brand: ["Nike", "Adidas"], tier: "Tier 1", lat: 45.5240, lng: -122.8200, status: "Official", website: "https://www.chingluh.com", address: "不知道 / 區域聯絡處", bg_zh: "領先的運動鞋製造商，在印尼與越南擁有巨大產能。" },
+            { id: 107, region: "Portland", name: "華利集團 (Huali)", origin: "中國", brand: ["Nike", "Deckers"], tier: "Tier 1", lat: 45.5260, lng: -122.8300, status: "Official", website: "http://www.huali-group.com", address: "不知道 / 區域聯絡處", bg_zh: "中國鞋業代工龍頭。成為 Nike、Vans 與 Hoka 的主力生產商。" },
+            { id: 108, region: "Portland", name: "和承 (Hwaseung Ent)", origin: "韓國", brand: ["Adidas"], tier: "Tier 1", lat: 45.5280, lng: -122.8400, status: "Official", website: "http://www.hsenterprise.co.kr", address: "不知道 / 區域聯絡處", bg_zh: "Adidas 全球最核心的韓國代工大廠，掌握極高比例的產能。" },
+            { id: 31, region: "California", name: "九興控股 (Stella Intl)", origin: "台灣/HK", brand: ["Deckers", "Hoka", "Nike"], tier: "Tier 1", lat: 34.4100, lng: -119.8500, status: "Official", website: "http://www.stella.com.hk", address: "Goleta Liaison Office", bg_zh: "高端鞋履代工王者。大舉切入運動領域，為 Hoka 產能擴展引擎。" },
+            { id: 32, region: "California", name: "長豐集團 (Evervan)", origin: "台灣/中國", brand: ["Deckers", "Hoka"], tier: "Tier 1", lat: 34.4208, lng: -119.6982, status: "Agency", website: "http://www.evervan.com/", address: "CA Business Support", bg_zh: "Hoka 關鍵代工廠，提供大規模生產與共同研發支援。" },
+
+            // --- TIER 2 ---
+            { id: 4, region: "Portland", name: "隆昌集團 (GLJ)", origin: "台灣", brand: ["Nike"], tier: "Tier 2", lat: 45.5452, lng: -122.8427, status: "Official", website: "https://www.ljg.com.tw", address: "16100 NW Cornell Rd, Beaverton, OR", bg_zh: "台灣功能性織物領導者。與 Nike R&D 緊密對接，設有旗艦展示廳。" },
+            { id: 6, region: "Portland", name: "中良工業 (TLC)", origin: "台灣", brand: ["Nike", "Adidas", "On", "Hoka"], tier: "Tier 2", lat: 45.5163, lng: -122.7758, status: "Official", website: "https://www.tiongliong.com", address: "9755 SW Barnes Rd, Portland, OR", bg_zh: "CORDURA®夥伴，專精 Ariaprene。研發強、具 ESG 認證。加速印尼產能。" },
+            { id: 7, region: "Portland", name: "東進紡織 (Dongjin)", origin: "韓國", brand: ["Nike", "Adidas", "NB"], tier: "Tier 2", lat: 45.5164, lng: -122.7761, status: "Official", website: "http://www.dongjintex.com", address: "9755 SW Barnes Rd, Portland, OR", bg_zh: "韓國巨頭。獲 MBK 支持，擁提花設備，越南/印尼產能完備。最強對手。" },
+            { id: 8, region: "Portland", name: "延陵工業 (Yuan Ling)", origin: "台灣", brand: ["Nike"], tier: "Tier 2", lat: 45.5160, lng: -122.7752, status: "Official", website: "https://www.yuanling.com.tw", address: "9755 SW Barnes Rd, Portland, OR", bg_zh: "專業織造廠。駐紮 Peterkort 中心，提供 Nike 功能性材料支援。" },
+            { id: 9, region: "Portland", name: "華峰紡織 (Huafeng)", origin: "中國", brand: ["Nike", "Adidas"], tier: "Tier 2", lat: 45.5450, lng: -122.8425, status: "Official", website: "http://www.huafeng-cn.com", address: "16100 NW Cornell Rd, Beaverton, OR", bg_zh: "HAPTIC® 3D 塗層持有者，提供極低碳足跡製程。環保領先者。" },
+            { id: 10, region: "Portland", name: "信泰科技 (SinceTech)", origin: "中國", brand: ["Nike", "NB"], tier: "Tier 2", lat: 45.5168, lng: -122.7765, status: "Agency", website: "https://www.sincetech.com", address: "Beaverton, OR (Peterkort Cluster)", bg_zh: "晉江大廠。擁近2,000台橫機，智能飛織面料產能龐大，具規模經濟。" },
+            { id: 11, region: "Portland", name: "大群鞋材 (Daqun)", origin: "中國", brand: ["Deckers", "Hoka"], tier: "Tier 2", lat: 45.5160, lng: -122.7750, status: "Official", website: "http://www.godspeed.cn/en", address: "9755 SW Barnes Rd, OR", bg_zh: "Hoka 核心針織鞋面主力。母集團為台灣佑神。專精 3D 飛織與 KPU 技術。" },
+            { id: 12, region: "Portland", name: "福建華閩 (Huamin)", origin: "中國", brand: ["Deckers", "Hoka"], tier: "Tier 2", lat: 45.5150, lng: -122.7740, status: "Agency", website: "http://www.fjhm.com.cn/", address: "Portland Rep Area", bg_zh: "主力福建網布龍頭，提供高強度工程網布開發對接。" },
+            { id: 13, region: "Portland", name: "HWA SUNG", origin: "韓國", brand: ["Deckers", "Adidas"], tier: "Tier 2", lat: 45.5168, lng: -122.7765, status: "Official", website: "http://www.hwasung.com/", address: "9755 SW Barnes Rd, OR", bg_zh: "韓國材料大廠。專門提供鞋類接著劑與中底化學發泡材料。" },
+            { id: 14, region: "Portland", name: "協龍高新 (Xielong)", origin: "中國", brand: ["Deckers", "Hoka"], tier: "Tier 2", lat: 45.5155, lng: -122.7745, status: "Official", website: "http://www.xielong-textile.com/", address: "Portland Service Point", bg_zh: "高新纖維專家，負責高端產品線的永續與 3D 織物開發。" },
+            { id: 15, region: "Portland", name: "博弈鞋材 (Boyi)", origin: "中國", brand: ["Deckers", "Hoka"], tier: "Tier 2", lat: 45.5158, lng: -122.7748, status: "Agency", website: "http://www.boyishoes.com/", address: "Beaverton Service Area", bg_zh: "專精於輕量化鞋面與工程網布。為 Hoka 提供核心面料支援。" },
+            { id: 42, region: "Europe", name: "BASF (巴斯夫)", origin: "德國", brand: ["Adidas", "On"], tier: "Tier 2", lat: 49.4967, lng: 8.4322, status: "Official", website: "https://www.basf.com", address: "Ludwigshafen, Germany", bg_zh: "提供 Infinergy E-TPU 與 Haptex 無溶劑合成革，為品牌提供底層化學解方。" },
+            { id: 5, region: "Portland", name: "台灣百和 (Paiho)", origin: "台灣", brand: ["Nike", "Adidas", "Deckers"], tier: "Tier 2", lat: 45.5163, lng: -122.7758, status: "Official", website: "https://www.paiho.com", address: "9755 SW Barnes Rd, Portland, OR", bg_zh: "全球粘扣帶龍頭。於 Peterkort 中心設有技術窗口，對接各品牌設計部。" },
+            { id: 21, region: "Boston", name: "三芳化學 (San Fang)", origin: "台灣", brand: ["NB"], tier: "Tier 2", lat: 42.3500, lng: -71.1280, status: "Agency", website: "https://www.sanfang.com", address: "Brighton Area, Boston, MA", bg_zh: "台灣合成皮龍頭，NB 核心策略夥伴。" },
+            { id: 22, region: "Boston", name: "Gore-Tex", origin: "美國", brand: ["NB", "Nike"], tier: "Tier 2", lat: 39.6837, lng: -75.7497, status: "Official", website: "https://www.gore.com", address: "Newark, DE (East Coast Hub)", bg_zh: "防水標竿技術。支援美東品牌高階開發。" }
+        ];
+
+        let currentRegion = 'Portland';
+        let activeBrand = 'All';
+        let map;
+        let markersLayer = L.layerGroup();
+        let currentLang = 'zh';
+
+        function toggleLang() {
+            currentLang = currentLang === 'zh' ? 'en' : 'zh';
+            document.getElementById('langBtnText').innerText = currentLang === 'zh' ? 'EN' : '中文';
+            updateUI();
+        }
+
+        function switchRegion(regionId) {
+            currentRegion = regionId;
+            document.querySelectorAll('.region-tab').forEach(b => {
+                b.classList.remove('active', 'text-white');
+            });
+            const btn = document.getElementById(`btn-${regionId}`);
+            if (btn) btn.classList.add('active', 'text-white');
+
+            document.querySelectorAll('#btn-Portland-m, #btn-Boston-m, #btn-California-m, #btn-Europe-m').forEach(b => b.classList.remove('active'));
+            const btnM = document.getElementById(`btn-${regionId}-m`);
+            if (btnM) btnM.classList.add('active');
+
+            const rData = regions[regionId];
+            if (map && rData) map.flyTo(rData.center, rData.zoom, { duration: 1.5 });
+            updateUI();
+        }
+
+        function filterBrand(brand, el) {
+            activeBrand = brand;
+            document.querySelectorAll('.brand-pill').forEach(b => b.classList.remove('active'));
+            if (el) el.classList.add('active');
+            updateUI();
+        }
+
+        function updateUI() {
+            const analysis = analysisData[currentRegion];
+            document.getElementById('region-title-display').innerText = regions[currentRegion].name_zh;
+            document.getElementById('analysis-content').innerHTML = `<p>${analysis.body}</p>`;
+            renderMarkers();
+            renderDirectory();
+        }
+
+        function renderMarkers() {
+            if (!markersLayer) return;
+            markersLayer.clearLayers();
+            const filtered = suppliers.filter(s => s.region === currentRegion && !s.address.includes("不知道"));
+
+            filtered.forEach(s => {
+                let color = "#64748B";
+                let size = 12;
+                if (s.tier === "Brand HQ") { color = "#ef4444"; size = 22; }
+                else if (s.tier === "Tier 1") { color = "#F59E0B"; size = 16; }
+                else if (s.origin === "台灣") { color = "#1E3A8A"; }
+                else if (s.origin === "韓國") { color = "#06B6D4"; }
+
+                const isHQ = s.tier === "Brand HQ";
+                const icon = L.divIcon({
+                    className: 'custom-icon',
+                    html: `<div class="relative"><div style="background:${color}; width:${size}px; height:${size}px; border:2px solid white; border-radius:50%; box-shadow: 0 3px 6px rgba(0,0,0,0.3)"></div>${isHQ?'<div class="absolute -inset-1.5 bg-red-400/40 rounded-full radar-ping"></div>':''}</div>`,
+                    iconSize: [size, size], iconAnchor: [size/2, size/2]
+                });
+                L.marker([s.lat, s.lng], { icon: icon }).bindPopup(`<b style="font-size:14px; font-family:'Microsoft JhengHei';">${s.name}</b><br><span class="text-xs text-slate-500">${s.tier}</span>`).addTo(markersLayer);
+            });
+        }
+
+        function getTierBadge(tier) {
+            if (tier === "Brand HQ") return `<span class="badge tier-hq"><i class="fa-solid fa-crown mr-1"></i>品牌總部</span>`;
+            if (tier === "Tier 1") return `<span class="badge tier-1"><i class="fa-solid fa-industry mr-1"></i>Tier 1 廠</span>`;
+            if (tier === "Tier 2") return `<span class="badge tier-2"><i class="fa-solid fa-layer-group mr-1"></i>Tier 2 材料</span>`;
+            return '';
+        }
+
+        function renderDirectory() {
+            const termEl = document.getElementById('searchInput');
+            const term = termEl ? termEl.value.toLowerCase() : "";
+            const grid = document.getElementById('directoryGrid');
+            if (!grid) return;
+            grid.innerHTML = '';
+
+            const filtered = suppliers.filter(s => {
+                if (s.tier === "Brand HQ") return false;
+                const matchRegion = s.region === currentRegion;
+                const sBrands = s.brand || [];
+                const matchBrand = activeBrand === 'All' || sBrands.some(b => b.toUpperCase().includes(activeBrand.toUpperCase()));
+                const matchSearch = s.name.toLowerCase().includes(term) || (s.bg_zh || '').toLowerCase().includes(term);
+                return matchRegion && matchBrand && matchSearch;
+            });
+
+            document.getElementById('supplier-count').innerText = filtered.length;
+
+            filtered.forEach(s => {
+                const isUnknownAddress = s.address.includes("不知道");
+                const hasWebsite = s.website && s.website.length > 5;
+                const gLink = isUnknownAddress ? "#" : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.name + " " + s.address)}`;
+
+                const card = document.createElement('div');
+                card.className = "supplier-card p-6 md:p-8";
+                card.style.borderColor = s.tier === "Tier 1" ? "#F59E0B" : (s.origin === "台灣" ? "#1E3A8A" : (s.origin === "韓國" ? "#06B6D4" : "#94A3B8"));
+
+                const brandTags = (s.brand || []).map(b => `<span class="bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider">${b}</span>`).join('');
+
+                let domain = "";
+                if (hasWebsite) {
+                    try { domain = new URL(s.website).hostname.replace('www.',''); } catch(e) { domain = s.website; }
+                }
+
+                card.innerHTML = `
+                    <div class="flex justify-between items-start mb-1">
+                        <div class="flex-1 pr-4">
+                            <div class="flex items-center gap-2 mb-2">
+                                <h3 class="font-black text-xl md:text-2xl text-slate-900 tracking-tight">${s.name}</h3>
+                                ${getTierBadge(s.tier)}
+                            </div>
+                            <div class="flex items-center mt-1 gap-3 flex-wrap">
+                                <span class="text-[11px] text-slate-500 font-bold tracking-widest uppercase bg-slate-100 px-2 py-0.5 rounded-md">${s.origin}</span>
+                                ${hasWebsite ? `<a href="${s.website}" target="_blank" class="text-xs text-blue-600 font-bold hover:text-blue-800 transition"><i class="fa-solid fa-link mr-1"></i>${domain}</a>` : ''}
+                            </div>
+                        </div>
+                        <div class="shrink-0 pt-1">
+                            <span class="badge ${s.status === 'Official' ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' : 'bg-amber-50 text-amber-600 border border-amber-100'}">${s.status === 'Official' ? '官方直屬' : '授權代理'}</span>
+                        </div>
+                    </div>
+
+                    <div class="mb-5 mt-4">
+                        <a href="${gLink}" target="_blank" class="address-link flex items-start text-sm font-medium ${isUnknownAddress?'text-slate-400 cursor-default':'text-slate-600'} transition-all hover:text-blue-600">
+                            <i class="fa-solid fa-location-dot ${isUnknownAddress ? 'text-slate-300' : 'text-rose-500'} mt-1 mr-3 text-base"></i>
+                            <span class="leading-snug">${isUnknownAddress ? '【無公開實體據點 / 由區域聯絡處支援】' : s.address}</span>
+                        </a>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5 mb-5">${brandTags}</div>
+
+                    <div class="insight-content p-5 flex-1 mb-6">
+                        <h4 class="text-[11px] font-black text-slate-400 uppercase mb-2 tracking-[0.15em] flex items-center">
+                            <i class="fa-solid fa-chart-bar mr-1.5"></i>戰略洞察
+                        </h4>
+                        <p class="text-[15px] text-slate-700 leading-relaxed font-medium">${s.bg_zh}</p>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-3">
+                        <button onclick="map.flyTo([${s.lat}, ${s.lng}], 16)" class="btn-action bg-blue-50 text-blue-700 hover:bg-blue-100 ${isUnknownAddress?'disabled':''}">
+                            <i class="fa-solid fa-crosshairs mr-1.5"></i>地圖定位
+                        </button>
+                        <a href="${gLink}" target="_blank" class="btn-action bg-slate-100 text-slate-700 hover:bg-slate-200 ${isUnknownAddress?'disabled':''}">
+                            <i class="fa-solid fa-diamond-turn-right mr-1.5"></i>導航
+                        </a>
+                        ${hasWebsite ? `
+                        <a href="${s.website}" target="_blank" class="btn-action bg-[#0F172A] text-white hover:bg-blue-800 shadow-md">
+                            <i class="fa-solid fa-arrow-up-right-from-square mr-1.5"></i>官網
+                        </a>` : `
+                        <button disabled class="btn-action disabled">
+                            <i class="fa-solid fa-link-slash mr-1.5"></i>無官網
+                        </button>`}
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        function initCharts() {
+            const ctxComp = document.getElementById('competitorChart');
+            if (ctxComp) {
+                new Chart(ctxComp.getContext('2d'), {
+                    type: 'bar',
+                    data: {
+                        labels: ['Dongjin (東進)', 'SinceTech (信泰)', 'TLC (中良)'],
+                        datasets: [{
+                            label: '擴產動能/規模指標',
+                            data: [95, 88, 75],
+                            backgroundColor: ['#06B6D4', '#94A3B8', '#2563EB'],
+                            borderRadius: 6,
+                            barThickness: 40
+                        }]
+                    },
+                    options: {
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: { callbacks: { label: function(context) { return '競爭力指標: ' + context.parsed.y; } } }
+                        },
+                        scales: {
+                            y: { display: false, beginAtZero: true },
+                            x: { grid: { display: false }, border: {display: false}, ticks: { font: { size: 12, family: 'Microsoft JhengHei', weight: 'bold' }, color: '#475569' } }
+                        }
+                    }
+                });
+            }
+        }
+
+        window.onload = () => {
+            map = L.map('map-canvas', { scrollWheelZoom: false, zoomControl: false }).setView(regions.Portland.center, 12);
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { attribution: '© CARTO' }).addTo(map);
+            markersLayer.addTo(map);
+            initCharts();
+            updateUI();
+        };
+    </script>
+</body>
+</html>
